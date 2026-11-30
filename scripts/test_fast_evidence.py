@@ -244,6 +244,22 @@ class FilingTests(Base):
         self.assertIsNone(error)
         self.assertEqual(list(filed["shots"]), ["home"])
 
+    def test_a_capture_step_is_filed_like_a_screenshot(self) -> None:
+        root = repo(self.tmp)
+        flow = {**FLOW, "actions": [{"type": "launch"}, {"type": "capture", "name": "home"}]}
+        run, video = make_run(root / "build/fast-ui/gating-off", "pass", shots=("home.png",), clip=False)
+        filed, error = self.file(root, run, video, flow=flow)
+        self.assertIsNone(error)
+        self.assertEqual(list(filed["shots"]), ["home"])
+
+    def test_a_flow_with_evidence_but_no_picture_says_nothing_was_filed(self) -> None:
+        root = repo(self.tmp)
+        flow = {**FLOW, "evidence": {"case": "P1"}, "actions": [{"type": "launch"}, {"type": "wait", "label": "Home"}]}
+        run, video = make_run(root / "build/fast-ui/gating-off", "pass", shots=(), clip=False)
+        filed, error = self.file(root, run, video, flow=flow)
+        self.assertIsNone(filed)
+        self.assertIn("nothing filed", error or "")
+
     def test_a_custom_root_is_copied_from_not_emptied(self) -> None:
         root = repo(self.tmp)
         run, video = make_run(self.tmp / "qa/gating-off", "pass")

@@ -50,7 +50,9 @@ SHOT_QUALITY = 80
 EVIDENCE_DIR = "evidence"
 # Jira-style keys in upper case only: a lower-case `fix-crash-2` in a branch is not a ticket.
 TICKET_KEY = re.compile(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9]+-\d+(?!\d)")
-CAPTURE_ACTIONS = {"screenshot", "dump", "motion", "pause"}
+CAPTURE_ACTIONS = {"screenshot", "capture", "dump", "motion", "pause"}
+# Steps whose picture is filed: `capture` saves the same screenshot next to its tree.
+SHOT_ACTIONS = {"screenshot", "capture"}
 
 
 def settings(spec: dict[str, Any]) -> dict[str, Any] | None:
@@ -215,10 +217,10 @@ def should_file(status: str, role: str, step: str, actions: list[dict[str, Any]]
 
 
 def shot_files(actions: list[dict[str, Any]], artifacts: Path, wanted: list[str], with_failure: bool) -> list[tuple[str, Path]]:
-    """(shot name, file) for each screenshot the run saved, in step order."""
+    """(shot name, file) for each screenshot or capture the run saved, in step order."""
     found: dict[str, Path] = {}
     for index, action in enumerate(actions, start=1):
-        if action.get("type") != "screenshot":
+        if action.get("type") not in SHOT_ACTIONS:
             continue
         name = str(action.get("name") or f"step-{index:02d}")
         stem = name[:-4] if name.lower().endswith(".png") else name
@@ -395,6 +397,8 @@ def after_run(
             role, status, artifacts, video, run_info,
         )
         if filed is None:
+            if isinstance(spec.get("evidence"), dict):
+                return None, "nothing filed: the flow has no screenshot or capture step and the run no clip"
             return None, None
         metrics["evidence"] = str(filed["dir"])
         metrics["evidence_shots"] = filed["shots"]

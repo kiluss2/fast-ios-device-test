@@ -207,7 +207,8 @@ Supported actions:
   discover a selector; remove it from the final flow.
 - `capture` (Simulator): `<name>.png` and `<name>-ui.json` of the same instant, the screenshot
   taken while the tree is read. End a comparison flow with it instead of `dump` + `screenshot`:
-  a toast or an animation is then in both or in neither.
+  a toast or an animation is then in both or in neither. Its picture is filed as evidence like a
+  `screenshot` step's.
 - `type_text`: type `text` into the focused field (US keyboard characters).
 - `launch` / `terminate`: `simctl launch` / `terminate` the flow's app, or `"app":
   "<bundle id>"`; `launch` takes `launch_arguments`.

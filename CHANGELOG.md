@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21.2 — 2026-11-30
+
+- Evidence files a `capture` step's picture like a `screenshot` step's; before, a flow that only
+  captured passed and filed nothing.
+- A passing run whose flow carries `evidence` but leaves no picture and no clip ends with
+  `evidence_error=nothing filed: …` instead of filing nothing silently.
+
 ## 1.21.1 — 2026-11-30
 
 - iPhone signing names the app a profile would replace when it skips that profile, and a run
