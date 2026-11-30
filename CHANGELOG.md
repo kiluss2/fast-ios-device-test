@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21.1 — 2026-11-30
+
+- iPhone signing names the app a profile would replace when it skips that profile, and a run
+  forced over it with `FAST_DEVICE_PROFILE` prints `warning: the runner replaces …`.
+- Signing stops when the device's app list cannot be read, instead of signing blind
+  (`FAST_DEVICE_PROFILE` still signs).
+
 ## 1.21.0 — 2026-11-27
 
 - Evidence: every filed case records a fingerprint of the code it ran (the content of the

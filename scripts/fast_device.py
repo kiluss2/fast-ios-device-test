@@ -244,26 +244,46 @@ def decode_profile(path: Path) -> dict[str, Any] | None:
     return plistlib.loads(result.stdout)
 
 
-def installed_app_ids(udid: str) -> set[str]:
+def installed_apps(udid: str) -> dict[str, str]:
+    """Bundle id → name of every app on the iPhone except a runner an earlier run left (that one
+    may be replaced; a real app only through FAST_DEVICE_PROFILE). Raises when the list cannot be
+    read: signing blind could install the runner over a real app and delete its data."""
     with tempfile.NamedTemporaryFile(suffix=".json") as output:
         result = run(["xcrun", "devicectl", "device", "info", "apps", "--device", udid, "--json-output", output.name], check=False)
         if result.returncode != 0:
-            return set()
+            raise FastDeviceError(
+                f"cannot list the apps on device {udid}, so no profile can be checked against them; "
+                "connect and unlock the iPhone, then run again (FAST_DEVICE_PROFILE signs without the check)"
+            )
         apps = json.loads(Path(output.name).read_text()).get("result", {}).get("apps", [])
-    # A runner left by an earlier run may be replaced; a real app must never be.
-    return {app["bundleIdentifier"] for app in apps if not str(app.get("name", "")).endswith("-Runner")}
+    return {
+        app["bundleIdentifier"]: str(app.get("name", ""))
+        for app in apps
+        if not str(app.get("name", "")).endswith("-Runner")
+    }
 
 
-def taken(bundle_id: str, installed: set[str]) -> bool:
-    return any(bundle_id == app or bundle_id.startswith(app + ".") for app in installed)
+def taken_by(bundle_id: str, installed: dict[str, str]) -> str | None:
+    """The installed app the runner's bundle id would replace (itself or its parent app), if any."""
+    for app_id, name in installed.items():
+        if bundle_id == app_id or bundle_id.startswith(app_id + "."):
+            return f"{name} ({app_id})"
+    return None
 
 
 def pick_signing(udid: str) -> dict[str, Any]:
     identities = signing_identities()
-    installed = installed_app_ids(udid)
     override = os.environ.get("FAST_DEVICE_PROFILE")
+    try:
+        installed = installed_apps(udid)
+    except FastDeviceError:
+        if not override:
+            raise
+        installed = {}
     now = datetime.now(timezone.utc)
     best: dict[str, Any] | None = None
+    blocked: list[str] = []
+    replaced: str | None = None
     for directory in PROFILE_DIRS:
         for path in directory.glob("*.mobileprovision"):
             if override and override not in (path.stem, str(path)):
@@ -286,7 +306,11 @@ def pick_signing(udid: str) -> dict[str, Any]:
             bundle_id = f"{suffix[:-1]}fastdevice.runner" if suffix.endswith("*") else suffix
             if suffix == "*":
                 bundle_id = "fastdevice.runner"
-            if taken(bundle_id, installed) and not override:
+            # Only FAST_DEVICE_PROFILE may install over a real app: the runner replaces it and its
+            # data is lost, so whoever sets it has been told which app that is.
+            owner = taken_by(bundle_id, installed)
+            if owner and not override:
+                blocked.append(f"{profile.get('Name')} ({profile.get('UUID')}) → {owner}")
                 continue
             candidate = {
                 "profile": path, "uuid": profile.get("UUID"), "name": profile.get("Name"),
@@ -298,11 +322,21 @@ def pick_signing(udid: str) -> dict[str, Any]:
             candidate["rank"] = (candidate["wildcard"], -len(entitlements), expiry or datetime.min)
             if best is None or candidate["rank"] > best["rank"]:
                 best = candidate
+                replaced = owner
+    if best is not None and replaced:
+        print(f"warning: the runner replaces {replaced} on this iPhone; that app's data is lost", file=sys.stderr)
     if best is None:
+        if blocked:
+            raise FastDeviceError(
+                f"no usable development profile for device {udid}: each one that lists it would install the "
+                f"runner over a real app and delete its data ({'; '.join(blocked)}). Use another iPhone, a "
+                "profile with another bundle id, or, once the app's owner agrees to lose it, "
+                "FAST_DEVICE_PROFILE=<uuid>"
+            )
         raise FastDeviceError(
-            f"no usable development profile for device {udid}: it must list the device, match a valid keychain "
-            "identity, and not reuse the bundle id of an app installed on the iPhone; "
-            "sign in to Xcode (Settings > Accounts) and run the app on this iPhone once, or set FAST_DEVICE_PROFILE"
+            f"no usable development profile for device {udid}: it must list the device and match a valid keychain "
+            "identity; sign in to Xcode (Settings > Accounts) and run the app on this iPhone once, or set "
+            "FAST_DEVICE_PROFILE to a profile that lists it"
         )
     return best
 

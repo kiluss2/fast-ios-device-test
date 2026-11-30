@@ -3039,5 +3039,86 @@ class CacheCleanupTests(unittest.TestCase):
         ready.assert_called_once_with(self.root / "sim", self.root / "sim")
 
 
+class SigningGuardTests(unittest.TestCase):
+    """Only FAST_DEVICE_PROFILE installs the runner over a real app with the same bundle id."""
+
+    UDID = "00008120-TEST"
+    CERT = b"cert"
+
+    def profile(self, name: str, app_id: str) -> dict:
+        from datetime import datetime, timedelta
+        return {
+            "Name": name, "UUID": name.lower(),
+            "Entitlements": {"application-identifier": f"TEAM.{app_id}", "get-task-allow": True},
+            "ExpirationDate": datetime.now() + timedelta(days=30),
+            "ProvisionedDevices": [self.UDID],
+            "DeveloperCertificates": [self.CERT],
+        }
+
+    def pick(self, profiles: dict, installed: dict, override: str | None = None):
+        import fast_device
+        import hashlib
+        identity = hashlib.sha1(self.CERT).hexdigest().upper()
+        with tempfile.TemporaryDirectory() as raw:
+            for stem in profiles:
+                (Path(raw) / f"{stem}.mobileprovision").write_bytes(b"")
+            env = {"FAST_DEVICE_PROFILE": override} if override else {}
+            with mock.patch.object(fast_device, "PROFILE_DIRS", [Path(raw)]), \
+                    mock.patch.object(fast_device, "signing_identities", return_value={identity: "Dev"}), \
+                    mock.patch.object(fast_device, "installed_apps", return_value=installed), \
+                    mock.patch.object(fast_device, "decode_profile", side_effect=lambda path: profiles[path.stem]), \
+                    mock.patch.dict(os.environ, env, clear=False):
+                if not override:
+                    os.environ.pop("FAST_DEVICE_PROFILE", None)
+                return fast_device.pick_signing(self.UDID)
+
+    def test_a_real_app_blocks_the_automatic_pick_and_names_itself(self) -> None:
+        import fast_device
+        profiles = {"dvsa": self.profile("DVSA", "com.example.dvsa")}
+        with self.assertRaises(fast_device.FastDeviceError) as raised:
+            self.pick(profiles, {"com.example.dvsa": "Driving Test DEV"})
+        self.assertIn("Driving Test DEV (com.example.dvsa)", str(raised.exception))
+        self.assertIn("FAST_DEVICE_PROFILE", str(raised.exception))
+
+    def test_a_forced_profile_replaces_the_app_with_a_warning(self) -> None:
+        profiles = {"dvsa": self.profile("DVSA", "com.example.dvsa")}
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            signing = self.pick(profiles, {"com.example.dvsa": "Driving Test DEV"}, override="dvsa")
+        self.assertEqual(signing["bundle_id"], "com.example.dvsa")
+        self.assertIn("replaces Driving Test DEV (com.example.dvsa)", stderr.getvalue())
+
+    def test_a_runner_left_by_an_earlier_run_may_be_replaced(self) -> None:
+        profiles = {"dvsa": self.profile("DVSA", "com.example.dvsa")}
+        signing = self.pick(profiles, {})
+        self.assertEqual(signing["bundle_id"], "com.example.dvsa")
+
+    def test_a_free_profile_is_picked_over_the_blocked_one(self) -> None:
+        profiles = {"dvsa": self.profile("DVSA", "com.example.dvsa"), "other": self.profile("Other", "com.example.other")}
+        signing = self.pick(profiles, {"com.example.dvsa": "Driving Test DEV"})
+        self.assertEqual(signing["name"], "Other")
+
+    def test_an_unreadable_app_list_stops_signing(self) -> None:
+        import fast_device
+        failed = subprocess.CompletedProcess([], 1, "", "")
+        with mock.patch.object(fast_device, "run", return_value=failed):
+            with self.assertRaises(fast_device.FastDeviceError):
+                fast_device.installed_apps(self.UDID)
+
+    def test_installed_apps_leaves_out_runners(self) -> None:
+        import fast_device
+
+        def fake_run(command, check=False):
+            output = Path(command[command.index("--json-output") + 1])
+            output.write_text(json.dumps({"result": {"apps": [
+                {"bundleIdentifier": "com.example.dvsa", "name": "FastDeviceUITests-Runner"},
+                {"bundleIdentifier": "com.example.app", "name": "Real App"},
+            ]}}))
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with mock.patch.object(fast_device, "run", side_effect=fake_run):
+            self.assertEqual(fast_device.installed_apps(self.UDID), {"com.example.app": "Real App"})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

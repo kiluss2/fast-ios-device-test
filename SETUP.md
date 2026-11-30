@@ -129,6 +129,7 @@ and `fastSimulatorTest shutdown` shuts down the booted simulators.
 | `is locked: unlock it and run again` | the iPhone locked itself | unlock it by hand and rerun; a longer Auto-Lock (Settings › Display & Brightness) on a test phone makes it rarer |
 | `is not connected; unlock it and plug it in …` | cable, Wi‑Fi or lock | reconnect, unlock, then `fastDeviceTest check` |
 | `no usable development profile for device …` | no profile lists this iPhone, or the identity is revoked | step 6, or set `FAST_DEVICE_PROFILE=<uuid>` |
+| `… would install the runner over a real app …` | every profile that lists the iPhone has the bundle id of an app on it | another iPhone, a profile with another bundle id (wildcard best), or `FAST_DEVICE_PROFILE=<uuid>` once the app's owner agrees to lose it |
 | `no installed Xcode supports iOS …` | the iPhone's iOS is newer than every installed Xcode | install a newer Xcode |
 | `is busy: another runner holds it` | another agent or session serves that iPhone | use another iPhone; never `stop` a runner you did not start |
 | `the runner ended without a reply: …` | XCTest ended the test (the reason follows) | fix the step it names; the next request starts a new runner |

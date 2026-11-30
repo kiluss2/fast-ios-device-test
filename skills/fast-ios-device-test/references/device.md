@@ -15,7 +15,11 @@ re-signs it with an existing development profile, and runs the flow on the devic
   development profile that lists the device and matches a non-revoked keychain
   identity, preferring a wildcard profile, then the fewest capabilities. It
   never takes the bundle id of an app installed on the iPhone (or a child id
-  such as an extension); override with `FAST_DEVICE_PROFILE=<uuid>`.
+  such as an extension). `FAST_DEVICE_PROFILE=<uuid>` pins one and may install over such an
+  app: the runner replaces it and its data is lost, so ask the user first, naming the app and
+  the iPhone; the run prints `warning: the runner replaces …`. A runner an earlier run left
+  (`*-Runner`) is replaced without asking. Whether an iPhone can run right now is what `check` prints,
+  since it reads the installed apps live; answer from it, not from notes.
 - **Xcode is chosen per device:** the oldest installed Xcode whose iphoneos SDK
   covers the device's iOS (`FAST_DEVICE_DEVELOPER_DIR` overrides).
 - **The app is not built or fresh-installed.** It drives what is installed;

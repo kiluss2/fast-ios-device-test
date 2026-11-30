@@ -478,8 +478,8 @@ fastDeviceTest build --project /abs/MyApp/MyApp.xcodeproj --scheme MyApp-DEV \
   `setup.touch: "xcuitest"` (or `"touch": "xcuitest"` in a request) taps through XCUITest again; a
   sideways iPhone or an Xcode without the private event record does by itself.
 - Signing: an existing development profile that lists the device and matches a
-  non-revoked keychain identity; never the bundle id of an installed app.
-  `FAST_DEVICE_PROFILE=<uuid>` pins one.
+  non-revoked keychain identity; never the bundle id of an installed app unless
+  `FAST_DEVICE_PROFILE=<uuid>` pins one (that replaces the app: ask the user first).
 - `setup.preferences` → launch arguments (one launch, never persisted);
   `setup.content_size` → `-UIPreferredContentSizeCategoryName`; `setup.appearance`
   → `XCUIDevice.appearance`, restored after the flow.
@@ -776,7 +776,8 @@ rebuilds once more.
 - `is busy: another runner holds it` → another agent is serving that iPhone; use a
   different one. Never `stop` a runner you did not start.
 - `no usable development profile` → sign in to Xcode once (Settings › Accounts)
-  and run any app on that iPhone, or set `FAST_DEVICE_PROFILE`.
+  and run any app on that iPhone, or set `FAST_DEVICE_PROFILE`. When it says each profile
+  would install over a real app, use another iPhone, or ask the user before setting it.
 - `Unable to Install … identity no longer valid` → a revoked certificate; rerun
   with `--rebuild-runner` after removing it from the keychain.
 - The device must be unlocked, in Developer Mode, trusting this Mac, with
