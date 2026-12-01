@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.3 — 2026-12-01
+
+- A `do` that takes a picture inside a checkout whose branch names a ticket ends its line with
+  `not_evidence="do files nothing for <ticket>: run a test the PR shows as a flow in …/source/flows"`;
+  pictures taken that way while testing a ticket never reached its evidence sheet.
+
 ## 1.21.2 — 2026-11-30
 
 - Evidence files a `capture` step's picture like a `screenshot` step's; before, a flow that only

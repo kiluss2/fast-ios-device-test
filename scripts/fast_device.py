@@ -1213,7 +1213,8 @@ def run_command(argv: list[str]) -> int:
         shot = f" screenshot{'s' if len(shots) > 1 else ''}={','.join(map(file_link, shots))}" if shots else ""
         ui = f" ui={','.join(map(file_link, dumps))}" if dumps else ""
         labels = json.dumps(response.get("labels", []), ensure_ascii=False)
-        print(f"{status} {head}{error}{shot}{ui}{report_notes(response)} labels={labels}")
+        note = fast_evidence.do_note(actions, Path.cwd())
+        print(f"{status} {head}{error}{shot}{ui}{report_notes(response)}{note} labels={labels}")
         return 0 if status == "PASS" else 1
     return 0
 

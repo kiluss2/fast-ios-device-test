@@ -80,6 +80,20 @@ class TicketTests(Base):
     def test_a_lowercase_word_with_a_number_is_not_a_ticket(self) -> None:
         self.assertIsNone(evidence.tickets_in("feature/fix-crash-2"))
 
+    def test_a_do_picture_on_a_ticket_branch_says_it_is_not_evidence(self) -> None:
+        root = repo(self.tmp, branch="feature/PRJ-12-paywall")
+        note = evidence.do_note([{"type": "tap_label", "label": "Go"}, {"type": "screenshot", "name": "x"}], root)
+        self.assertIn("do files nothing for PRJ-12", note)
+        self.assertIn(str(self.desktop / "MyApp PRJ-12" / "source" / "flows"), note)
+
+    def test_a_do_without_a_picture_or_a_ticket_says_nothing(self) -> None:
+        root = repo(self.tmp, branch="feature/PRJ-12-paywall")
+        self.assertEqual(evidence.do_note([{"type": "tap_label", "label": "Go"}], root), "")
+        plain = repo(self.tmp, name="Other", branch="feature/fix-crash-2")
+        self.assertEqual(evidence.do_note([{"type": "screenshot", "name": "x"}], plain), "")
+        with mock.patch.dict(evidence.os.environ, {"FAST_EVIDENCE": "0"}):
+            self.assertEqual(evidence.do_note([{"type": "screenshot", "name": "x"}], root), "")
+
     def test_branch_without_a_ticket_names_the_folder(self) -> None:
         root = repo(self.tmp, branch="feature/fix-crash-2")
         self.assertEqual(evidence.ticket_name(root, {}), "feature-fix-crash-2")

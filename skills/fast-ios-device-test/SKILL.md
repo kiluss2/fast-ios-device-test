@@ -110,6 +110,9 @@ launch) and print one PASS/FAIL line with the visible labels after the actions.
   at the first screen that is not the expected one. A destructive-looking step (Delete, Pay,
   Send, Sign Out…) in an array is refused unless it says `"confirm": true`.
 - Between steps, one line of reasoning; turn a path that worked into a flow for reruns.
+- A `do` is never evidence: on a ticket's branch, the outcome a PR shows (a screen, a case, a
+  device run) is tested with a flow in the ticket's `source/flows/` from its first run. A `do`
+  picture in a ticket checkout ends its line with `not_evidence=…` as the reminder.
 - A screen visited before: `fastUIMap <bundle id> --path-to <screen>` gives the whole way as one
   guarded request. A search of about six steps or more: hand it to the `ui-explorer` subagent
   (Haiku, `FAST_GUARD_SINGLE=1`, returns the guarded request) and decide only the hard steps

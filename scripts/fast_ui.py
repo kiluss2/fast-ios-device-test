@@ -2452,6 +2452,7 @@ def run_do(argv: list[str]) -> int:
     if dumps:
         line += f" ui={','.join(map(file_link, dumps))}"
     line += do_vars_note(flow_vars, builtins)
+    line += fast_evidence.do_note(actions, Path.cwd())
     print(f"{line} labels={json.dumps(labels, ensure_ascii=False)}")
     return 1 if failed else 0
 

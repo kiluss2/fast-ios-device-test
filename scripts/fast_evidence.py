@@ -121,6 +121,26 @@ def folder_for(project_root: Path, evidence: dict[str, Any]) -> tuple[Path, str,
     return root / folder_safe(f"{project} {ticket}"), project, ticket
 
 
+def do_note(actions: list[Any], cwd: Path) -> str:
+    """` not_evidence=…` for a `do` that took a picture inside a ticket's checkout, else "".
+
+    A `do` never files evidence, so a picture taken that way while testing a ticket has to be
+    taken again by a flow before the PR; saying so on the line it prints is the only place an
+    agent reads in time.
+    """
+    if os.environ.get("FAST_EVIDENCE") == "0":
+        return ""
+    if not any(isinstance(action, dict) and action.get("type") in {"screenshot", "capture"} for action in actions):
+        return ""
+    branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
+    ticket = tickets_in(branch) if branch else None
+    found = folder_for(cwd, {"ticket": ticket}) if ticket else None
+    if not found:
+        return ""
+    flows = found[0] / "source" / "flows"
+    return f' not_evidence="do files nothing for {ticket}: run a test the PR shows as a flow in {flows}"'
+
+
 RUNS_FILE = "runs.json"
 
 
