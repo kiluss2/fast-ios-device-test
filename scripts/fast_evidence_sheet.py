@@ -165,7 +165,7 @@ def wrap(text: str, typeface: ImageFont.ImageFont, width: int) -> list[str]:
     return lines
 
 
-def landscape_columns(count: int, layout: Callable[[int], tuple[Any, int, int]]) -> int:
+def landscape_columns(count: int, layout: Callable[[int], tuple[Any, int, int, Any, int]]) -> int:
     """Cells per row for a sheet read on a landscape desktop screen: among the row counts that
     leave the sheet wider than tall, the one closest to 16:10. Phone shots are ~2.6 times taller
     than wide, so 7 cells take one row, 15 take two of 8, 30 take three of 10. Too few cells for
@@ -175,7 +175,7 @@ def landscape_columns(count: int, layout: Callable[[int], tuple[Any, int, int]])
         columns = math.ceil(count / rows)
         if math.ceil(count / columns) != rows:
             continue
-        _, width, height = layout(columns)
+        _, width, height, _, _ = layout(columns)
         if width < height:
             break
         distance = abs(math.log(width / height / LANDSCAPE_RATIO))
@@ -193,29 +193,31 @@ def render(cells: list[dict[str, Any]], images: list[Path], out: Path, title: st
             thumbs.append(image.resize((cell_width, round(image.height * cell_width / image.width)), Image.LANCZOS))
     captions = [wrap(str(cell.get("caption", "")), caption_font, cell_width) if cell.get("caption") else [] for cell in cells]
     labels = [wrap(str(cell.get("label", "")), label_font, cell_width) if cell.get("label") else [] for cell in cells]
-    label_line, caption_line = LABEL_SIZE + LINE_SPACING + 4, CAPTION_SIZE + LINE_SPACING + 2
-    title_height = TITLE_SIZE + MARGIN if title else 0
+    label_line, caption_line, title_line = LABEL_SIZE + LINE_SPACING + 4, CAPTION_SIZE + LINE_SPACING + 2, TITLE_SIZE + LINE_SPACING + 6
     text_heights = [len(labels[i]) * label_line + len(captions[i]) * caption_line for i in range(len(cells))]
     thumb_heights = [thumb.height for thumb in thumbs]
 
-    def layout(count: int) -> tuple[list[tuple[range, int, int]], int, int]:
+    def layout(count: int) -> tuple[list[tuple[range, int, int]], int, int, list[str], int]:
         rows = []
         for row in range(math.ceil(len(cells) / count)):
             members = range(row * count, min((row + 1) * count, len(cells)))
             text_height = max(text_heights[i] for i in members)
             rows.append((members, text_height + 8 if text_height else 0, max(thumb_heights[i] for i in members)))
         width = MARGIN + count * (cell_width + GAP) - GAP + MARGIN
+        # The sheet is as wide as its cells, so a title longer than a narrow sheet wraps.
+        title_lines = wrap(title, title_font, width - 2 * MARGIN) if title else []
+        title_height = len(title_lines) * title_line - LINE_SPACING - 6 + MARGIN if title_lines else 0
         height = MARGIN + title_height + sum(text + thumb + GAP for _, text, thumb in rows) - GAP + MARGIN
-        return rows, width, height
+        return rows, width, height, title_lines, title_height
 
     columns = max(1, min(columns, len(cells))) if columns else landscape_columns(len(cells), layout)
-    row_layout, width, height = layout(columns)
+    row_layout, width, height, title_lines, title_height = layout(columns)
     sheet = Image.new("RGB", (width, height), BACKGROUND)
     draw = ImageDraw.Draw(sheet)
     y = MARGIN
-    if title:
-        draw.text((MARGIN, y), title, font=title_font, fill=INK)
-        y += title_height
+    for number, line in enumerate(title_lines):
+        draw.text((MARGIN, y + number * title_line), line, font=title_font, fill=INK)
+    y += title_height
     for members, text_height, thumb_height in row_layout:
         for column, index in enumerate(members):
             x = MARGIN + column * (cell_width + GAP)

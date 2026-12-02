@@ -136,6 +136,20 @@ class RenderTests(unittest.TestCase):
         self.assertGreater(long["height"], short["height"])
         self.assertEqual(long["width"], short["width"])
 
+    def test_long_title_on_a_narrow_sheet_wraps_inside_the_margins(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            make_run(Path(raw), "flow", "20261013-110000-aaaa", "pass")
+            cells = [{"task": "flow", "shot": "main", "label": "P1"}]
+            short = sheet.build(write_spec(Path(raw), {"root": raw, "out": "a.png", "title": "PRJ-1", "cells": cells}))
+            long = sheet.build(write_spec(Path(raw), {"root": raw, "out": "b.png", "cells": cells,
+                "title": "example-app-ios · PRJ0-1054 · iPhone 17 sim (iOS 26.5)"}))
+            with Image.open(long["path"]) as image:
+                strip = image.convert("RGB").crop((long["width"] - sheet.MARGIN + 2, 0, long["width"], sheet.MARGIN * 4))
+                ink = [pixel for pixel in strip.getdata() if pixel != sheet.BACKGROUND]
+        self.assertEqual(ink, [])
+        self.assertGreater(long["height"], short["height"])
+        self.assertEqual(long["width"], short["width"])
+
     def test_wrap_keeps_explicit_line_breaks(self) -> None:
         lines = sheet.wrap("reopen: false →\nkhông paywall", sheet.font(20), 360)
         self.assertEqual(lines, ["reopen: false →", "không paywall"])

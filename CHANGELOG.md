@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.21.4 — 2026-12-02
+
+- An evidence sheet's title wraps to the sheet's width; on a sheet of one or two cells a long
+  title ran past the right edge and was cut.
+
 ## 1.21.3 — 2026-12-01
 
 - A `do` that takes a picture inside a checkout whose branch names a ticket ends its line with
