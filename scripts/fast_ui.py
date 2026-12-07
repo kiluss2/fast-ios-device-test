@@ -157,6 +157,12 @@ def file_link(path: Path | str) -> str:
     return Path(path).expanduser().resolve().as_uri()
 
 
+def one_line(text: object) -> str:
+    """A result line stays one line: a label that holds a line break is printed with `\\n`, the
+    way a flow's JSON spells it. A raw break cut the FAIL line in two, so `tail -1` lost its head."""
+    return str(text).replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "\\n")
+
+
 NODE_KEYS = ("type", "AXLabel", "children")
 
 
@@ -2499,7 +2505,7 @@ def run_do(argv: list[str]) -> int:
         if not isinstance(given, dict) or not all(isinstance(value, (str, int, float)) for value in given.values()):
             raise ValueError("--vars must be a JSON object of strings")
     except ValueError as error:
-        print(f"FAIL error={error}", file=sys.stderr)
+        print(one_line(f"FAIL error={error}"), file=sys.stderr)
         return 1
     risky = risky_step(actions)
     if risky:
@@ -2512,7 +2518,7 @@ def run_do(argv: list[str]) -> int:
     try:
         ensure_not_busy(udid)
     except FastUIError as error:
-        print(f"FAIL error={error}", file=sys.stderr)
+        print(one_line(f"FAIL error={error}"), file=sys.stderr)
         return 1
     ready_do_folder(args.out, DO_OUT)
     TRAIL = new_trail(args.app) if args.app else None
@@ -2578,7 +2584,7 @@ def run_do(argv: list[str]) -> int:
         line += f" ui={','.join(map(file_link, dumps))}"
     line += do_vars_note(flow_vars, builtins)
     line += fast_evidence.do_note(actions, Path.cwd())
-    print(f"{line} labels={json.dumps(labels, ensure_ascii=False)}")
+    print(f"{one_line(line)} labels={json.dumps(labels, ensure_ascii=False)}")
     return 1 if failed else 0
 
 
@@ -2860,7 +2866,7 @@ def main() -> int:
             print(json.dumps(payload, indent=2))
         else:
             video_suffix = f" video={file_link(video)}" if video else ""
-            print(f"FAIL task={name} step={current_step} total={metrics.total:.1f}s error={error}{video_suffix} artifacts={file_link(artifacts)}{evidence_suffix}", file=sys.stderr)
+            print(one_line(f"FAIL task={name} step={current_step} total={metrics.total:.1f}s error={error}{video_suffix} artifacts={file_link(artifacts)}{evidence_suffix}"), file=sys.stderr)
         return 1
     finally:
         finish_trail(args.build_only, current_step)

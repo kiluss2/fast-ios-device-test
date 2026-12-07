@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.22.1 — 2026-12-07
+
+- A result line stays one line when a label on screen holds a line break: the break is printed
+  as `\n`, the way a flow's JSON spells it (both engines, `do` included). A two-line title on a
+  launch screen cut the FAIL line in two, so a loop reading `tail -1` saw no `FAIL` and skipped
+  its rerun.
+- Skill: "Tuning a look" — while trying sizes, weights or colours, a round runs one flow with
+  `FAST_EVIDENCE=0`; candidates known before a build share it; the ticket's other flows run once
+  after the last code change, on a build without the temporary debug screen, which is kept as one
+  patch in `source/debug/`.
+- Skill, timing rules: a screen that loads from a server is opened with an `expect` on what it
+  draws at once, then `wait_absent` its spinner, then `wait` for the loaded content, before any
+  tap; a tap sent under a loading overlay or during a transition is dropped, and `expect`'s 2 s
+  do not cover a load.
+
 ## 1.22.0 — 2026-12-07
 
 - A project's build folder (`derived_data`, e.g. `build/fast-ui-dd`) is deleted once no flow has

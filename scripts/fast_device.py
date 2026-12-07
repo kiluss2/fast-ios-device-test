@@ -1054,9 +1054,11 @@ def run_flow(args: argparse.Namespace) -> int:
         print(f"PASS task={name} device={device['name']} mode={mode} total={report['total_seconds']}s{suffix} artifacts={file_link(artifacts)}{evidence_suffix}")
     else:
         print(
-            f"FAIL task={name} device={device['name']} mode={mode} step={report.get('step')} "
-            f"error={report.get('error')}{f' video={file_link(video)}' if video else ''}{report_notes(report)} "
-            f"artifacts={file_link(artifacts)}{evidence_suffix}",
+            fast_ui.one_line(
+                f"FAIL task={name} device={device['name']} mode={mode} step={report.get('step')} "
+                f"error={report.get('error')}{f' video={file_link(video)}' if video else ''}{report_notes(report)} "
+                f"artifacts={file_link(artifacts)}{evidence_suffix}"
+            ),
             file=sys.stderr,
         )
     return 0 if report["status"] == "pass" else 1
@@ -1215,7 +1217,7 @@ def run_command(argv: list[str]) -> int:
         ui = f" ui={','.join(map(file_link, dumps))}" if dumps else ""
         labels = json.dumps(response.get("labels", []), ensure_ascii=False)
         note = fast_evidence.do_note(actions, Path.cwd())
-        print(f"{status} {head}{error}{shot}{ui}{report_notes(response)}{note} labels={labels}")
+        print(fast_ui.one_line(f"{status} {head}{error}{shot}{ui}{report_notes(response)}{note} labels={labels}"))
         return 0 if status == "PASS" else 1
     return 0
 
@@ -1233,5 +1235,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except FastDeviceError as error:
-        print(f"FAIL error={error}", file=sys.stderr)
+        print(fast_ui.one_line(f"FAIL error={error}"), file=sys.stderr)
         raise SystemExit(1)

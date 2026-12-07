@@ -832,6 +832,32 @@ class SimulatorTrailTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("FAIL task=bad step=01_edge_swipe", err.getvalue())
 
+    def test_one_line_writes_line_breaks_the_way_a_flow_spells_them(self) -> None:
+        self.assertEqual(fast_ui.one_line("Title\nSubtitle (StaticText), A\r\nB, C\rD"), "Title\\nSubtitle (StaticText), A\\nB, C\\nD")
+        self.assertEqual(fast_ui.one_line("no break"), "no break")
+
+    def test_a_label_with_a_line_break_keeps_the_fail_line_on_one_line(self) -> None:
+        two_lines = sim_tree("Demo", button("Title\nSubtitle"), button("Help", 400))
+        with tempfile.TemporaryDirectory() as raw:
+            flow = Path(raw) / "splash.json"
+            flow.write_text(json.dumps({"version": 1, "name": "splash", "actions": [{"type": "wait", "label": "Home", "timeout": 0.3}],
+                                        "app": {"bundle_id": "com.example.app", "prebuilt": True, "simulator": "SIM",
+                                                "project_root": raw}}))
+            err = io.StringIO()
+            with mock.patch.object(fast_ui.sys, "argv", ["fastSimulatorTest", str(flow)]), \
+                    mock.patch.object(fast_ui, "prepare_app", return_value=(None, False)), \
+                    mock.patch.object(fast_ui, "command"), mock.patch.object(fast_ui, "apply_ui_settings"), \
+                    mock.patch.object(fast_ui, "set_preferences"), \
+                    mock.patch.object(fast_ui, "restore_ui_settings"), mock.patch.object(fast_ui, "record"), \
+                    mock.patch.object(fast_ui, "axe", side_effect=FakeAxe(two_lines)), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = fast_ui.main()
+        self.assertEqual(code, 1)
+        fail_lines = [line for line in err.getvalue().splitlines() if line.startswith("FAIL ")]
+        self.assertEqual(len(fail_lines), 1)
+        self.assertIn("Title\\nSubtitle (Button)", fail_lines[0])
+        self.assertIn(" artifacts=file://", fail_lines[0])
+
     def test_main_records_the_map_even_when_restoring_ui_settings_fails(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             flow = Path(raw) / "home.json"

@@ -128,6 +128,12 @@ launch) and print one PASS/FAIL line with the visible labels after the actions.
   it, with no `pause` or `assert_absent` between.
 - "Must not show" → `assert_absent` (`seconds` ≤ 8); "closes" → `wait_absent`. A successful
   tap proves nothing about absence.
+- A screen that loads from a server: a tap sent while its loading overlay is up can be swallowed,
+  and `expect` waits 2 s (`expect_timeout`), enough for the screen to open, not for the load. Open
+  it with an `expect` on something it draws at once, `wait_absent` its spinner (`timeout` ≤ 8; a
+  `dump` there shows the label, SwiftUI's `ProgressView` reads `In progress`), then `wait` for
+  what the server brings, and only then tap. A tap sent while a screen is still sliding in is
+  dropped the same way: `"settle": true` on the step that opens it.
 - Fresh install wipes the defaults domain, and the engine undoes what a run changed (seeded
   preferences, put back to a kept install's own value; appearance, text size; the app is terminated) even when the run is interrupted
   (`--keep-state` to inspect). One run per simulator: a second one prints `BUSY` (exit 3) and a
@@ -169,6 +175,25 @@ selectors and timing unrecorded first. A PASS keeps one `final[-<session>].mp4` 
 FAIL keeps `run.mp4` beside `failure.png`. Both engines record — the iPhone through XCTest's own
 screen recording, one-shot runs only ([references/device.md](references/device.md)) — and both
 re-encode the clip at review quality (H.264, 960 px, ~1–2 MB for 20 s).
+
+## Tuning a look (several tries at one detail)
+
+A size, weight, colour or spacing that takes a few tries. A round runs only what you look at;
+the ticket's other flows run once, at the end.
+
+1. Each round: change the code, `fastSimulatorTest <flow> --build-only`, then run one flow, the
+   one that shows the detail, with `--reuse-app` and `FAST_EVIDENCE=0`. When that flow shows more
+   screens than you compare, run a copy cut down to those screens (session scratchpad).
+2. Candidates you can name before a build go into that build together: a temporary debug screen
+   draws them side by side, each labelled, beside the reference they must match. One picture
+   then answers what one build per candidate would.
+3. After the last code change, once, in this order: a flow that needs the temporary screen runs
+   first, on a build that still has it (its case reads STALE once the code is out: name it in the
+   report). Then take the temporary code out, `--build-only`, and run each other case
+   `fastEvidenceSheet --stale <folder>` prints. Those runs are the evidence.
+4. A temporary debug screen (opened by a launch argument) is kept beside the flows as one patch,
+   `source/debug/<name>.patch`: it adds the screen's source file and the line that opens it.
+   `git apply` it once for all the rounds, `git apply -R` it in step 3.
 
 ## Several flows or simulators
 
