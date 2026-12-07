@@ -644,6 +644,7 @@ def build_for_iphone(project: Path, scheme: str, derived_data: Path, configurati
         lint_state = "on"
     if lint_state != "none":
         print(f"lint={lint_state}" + (f" ({'; '.join(lint_detail)})" if lint_detail else ""), file=sys.stderr)
+    fast_ui.note_build_folder(derived_data)
     with fast_ui.build_lock(derived_data):
         result = run(build, env=env, check=False, timeout=timeout)
     if result.returncode != 0:

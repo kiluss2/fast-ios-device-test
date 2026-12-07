@@ -737,6 +737,9 @@ fastUIMap clear com.apple.Preferences        # or: fastUIMap clear --all
   `~/Library/Caches/fast-ui/do` (a folder given with `--out` is never pruned); `0` disables pruning.
 - `FAST_DEVICE_RUNNER_KEEP_DAYS`: an iPhone runner build unused this long (14 days) is deleted
   when a runner starts; never the one starting nor one a process runs from; `0` keeps them all.
+- `FAST_UI_BUILD_KEEP_DAYS`: a project's `derived_data` no flow used this long (14 days) is deleted
+  when a flow or `fastDeviceTest build` uses another one; only a folder a flow built in that holds
+  nothing but a build, never one a build is running in; `0` keeps them all.
 - `FAST_ARTIFACTS_HOME`: parent of every project's default artifacts
   (`~/Library/Caches/fast-ios-device-test/artifacts`). `FAST_ARTIFACTS_MAX_MB`: size cap of that
   home, oldest runs go first (2048; `0` disables). `FAST_ARTIFACTS_PROTECT_MIN`: runs written to

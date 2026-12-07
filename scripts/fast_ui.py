@@ -26,7 +26,7 @@ from typing import Any, Callable, Iterator
 # bin/ holds symlinks in a git checkout but copies in the zip, so look beside scripts/ too.
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent / "scripts")]
 from fast_media import (  # noqa: E402
-    ClipStart, clean_main, default_artifacts_root, mkdir_retry, prepare_artifacts_root, prune_artifacts,
+    HELPER_CACHE, ClipStart, clean_main, default_artifacts_root, mkdir_retry, prepare_artifacts_root, prune_artifacts,
     publish_video, ready_do_folder, shrink_video,
 )
 import fast_evidence  # noqa: E402
@@ -1299,6 +1299,130 @@ def build_lock(derived_data: Path) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+# --- Build folders ------------------------------------------------------------------------
+# A flow builds in its project's `derived_data` (11-15 GB with packages), one per checkout, so
+# a worktree that is done leaves one behind. Every use notes the folder in BUILD_FOLDERS and
+# deletes the noted ones no flow used for FAST_UI_BUILD_KEEP_DAYS. Deletion is deliberately
+# narrow: only a folder a flow built in (it holds the build lock file), holding nothing but what
+# xcodebuild and this tool put in a DerivedData, and with no build running in it.
+BUILD_FOLDERS = HELPER_CACHE / "build-folders.json"
+DEFAULT_BUILD_KEEP_DAYS = 14.0
+BUILD_LOCK_NAME = ".fastui-build.lock"
+LAST_USED_NAME = ".fastui-last-used"
+PRUNING_PREFIX = ".fastui-pruning-"
+DERIVED_DATA_NAMES = {
+    "Build", "CompilationCache.noindex", "FindNavigator.history", "Index.noindex", "Localization", "Logs",
+    "ModuleCache.noindex", "SDKExplicitPrecompiledModules", "SDKStatCaches.noindex", "SourcePackages",
+    "SymbolCache", "SymbolCache.noindex", "TestResults", "TextIndex", "info.plist", "scm.plist", ".DS_Store",
+}
+DERIVED_DATA_PREFIXES = (".fastui-", ".fastdevice-", "OpenQuickly-")
+
+
+def build_keep_days() -> float:
+    try:
+        days = float(os.environ.get("FAST_UI_BUILD_KEEP_DAYS", DEFAULT_BUILD_KEEP_DAYS))
+    except ValueError:
+        return DEFAULT_BUILD_KEEP_DAYS
+    return days if 0 <= days < float("inf") else DEFAULT_BUILD_KEEP_DAYS
+
+
+@contextmanager
+def noted_build_folders() -> Iterator[list[str]]:
+    """The noted build folders, read and written back under a lock: parallel flows note at once."""
+    BUILD_FOLDERS.parent.mkdir(parents=True, exist_ok=True)
+    with BUILD_FOLDERS.with_suffix(".lock").open("w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            read = json.loads(BUILD_FOLDERS.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            read = []
+        before = [item for item in read if isinstance(item, str)] if isinstance(read, list) else []
+        noted = list(before)
+        yield noted
+        if noted != before:
+            fresh = BUILD_FOLDERS.with_suffix(f".{os.getpid()}.tmp")
+            fresh.write_text(json.dumps(noted, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(fresh, BUILD_FOLDERS)
+
+
+def set_aside_if_unused(folder: Path, cutoff: float) -> tuple[Path | None, bool]:
+    """(`folder` renamed for deletion or None, whether it stays noted) for a build folder that
+    is not the one in use. Unused since `cutoff`, it is either renamed or forgotten: one this tool
+    never built in, or one holding more than a build, is not ours to delete."""
+    try:
+        used = (folder / LAST_USED_NAME).stat().st_mtime
+    except OSError:
+        return None, False
+    if used >= cutoff:
+        return None, True
+    lock = folder / BUILD_LOCK_NAME
+    if not lock.is_file():
+        return None, False
+    extra = sorted(entry.name for entry in folder.iterdir()
+                   if entry.name not in DERIVED_DATA_NAMES and not entry.name.startswith(DERIVED_DATA_PREFIXES))
+    if extra:
+        print(f"build folder kept, it holds more than a build ({', '.join(extra[:3])}): {folder}", file=sys.stderr)
+        return None, False
+    with lock.open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return None, True  # a build is running in it
+        # Renamed first, so a flow that starts now finds no half-deleted build.
+        aside = folder.with_name(f"{PRUNING_PREFIX}{folder.name}-{os.getpid()}")
+        try:
+            folder.rename(aside)
+        except OSError:
+            return None, True
+    days = int((time.time() - used) // 86400)
+    print(f"build folder deleted, no flow used it for {days} days: {folder}", file=sys.stderr)
+    return aside, False
+
+
+def note_build_folder(derived_data: Path) -> None:
+    """Mark `derived_data` used now, and delete the other noted build folders no flow used for
+    FAST_UI_BUILD_KEEP_DAYS (14; 0 keeps them all)."""
+    folder = Path(derived_data).expanduser().resolve()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / LAST_USED_NAME).touch()
+    except OSError:
+        return
+    days = build_keep_days()
+    doomed: list[Path] = []
+    with noted_build_folders() as noted:
+        if str(folder) not in noted:
+            noted.append(str(folder))
+        if days <= 0:
+            return
+        cutoff = time.time() - days * 86400
+        for item in list(noted):
+            other = Path(item)
+            if other == folder:
+                continue
+            if other.name.startswith(PRUNING_PREFIX):
+                doomed.append(other)  # a delete that was cut short
+                continue
+            if other.is_symlink() or not other.is_dir():
+                noted.remove(item)
+                continue
+            try:
+                aside, stays = set_aside_if_unused(other, cutoff)
+            except OSError:
+                continue
+            if not stays:
+                noted.remove(item)
+            if aside:
+                noted.append(str(aside))
+                doomed.append(aside)
+    if not doomed:
+        return
+    for aside in doomed:
+        shutil.rmtree(aside, ignore_errors=True)
+    with noted_build_folders() as noted:
+        noted[:] = [item for item in noted if Path(item) not in doomed or Path(item).exists()]
+
+
 def prepare_app(app: dict[str, Any], base: Path, udid: str, reuse_app: bool) -> tuple[Path | None, bool]:
     ensure_booted(udid)
     if app.get("prebuilt"):
@@ -1311,6 +1435,7 @@ def prepare_app(app: dict[str, Any], base: Path, udid: str, reuse_app: bool) -> 
         return None, False
     app_path = resolved_path(required(app, "app_path", "app"), base)
     derived_data = resolved_path(required(app, "derived_data", "app"), base)
+    note_build_folder(derived_data)
     if reuse_app:
         verify_app(app_path, required(app, "bundle_id", "app"))
         return app_path, False

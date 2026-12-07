@@ -37,6 +37,8 @@ _LOCKS = tempfile.TemporaryDirectory()
 def setUpModule() -> None:
     # main() takes a simulator lease; keep the tests' leases out of ~/Library/Caches.
     fast_ui.LOCK_DIR = Path(_LOCKS.name)
+    # Flows note the build folder they use; keep the tests' folders out of the real list.
+    fast_ui.BUILD_FOLDERS = Path(_LOCKS.name) / "build-folders.json"
 
 
 def tearDownModule() -> None:
@@ -3037,6 +3039,127 @@ class CacheCleanupTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             fast_ui.run_do(['{"type":"wait","label":"Go"}', "--simulator", "SIM"])
         ready.assert_called_once_with(self.root / "sim", self.root / "sim")
+
+
+class BuildFolderCleanupTests(unittest.TestCase):
+    """A project's build folder (`derived_data`, 11–15 GB with packages) goes once no flow used it
+    for FAST_UI_BUILD_KEEP_DAYS (14): using any build folder tidies the others. Only a folder this
+    tool built in and that holds nothing but a build, never one a build is running in."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.root)
+        patch = mock.patch.object(fast_ui, "BUILD_FOLDERS", self.root / "cache/build-folders.json")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def age(self, folder: Path, days: float) -> None:
+        stamp = time.time() - days * 86400
+        for item in [folder, *folder.rglob("*")]:
+            os.utime(item, (stamp, stamp))
+
+    def built(self, name: str, idle_days: float, locked: bool = True) -> Path:
+        """A build folder a flow built in (or, unlocked, only reused an app from) `idle_days` ago."""
+        folder = self.root / name / "build/fast-ui-dd"
+        (folder / "Build/Products/Debug-iphonesimulator").mkdir(parents=True)
+        (folder / "Build/Products/Debug-iphonesimulator/App.app").write_text("x")
+        (folder / "SourcePackages").mkdir()
+        (folder / "info.plist").write_text("x")
+        if locked:
+            with fast_ui.build_lock(folder):
+                pass
+        with mock.patch.dict(os.environ, {"FAST_UI_BUILD_KEEP_DAYS": "0"}):
+            fast_ui.note_build_folder(folder)
+        self.age(folder, idle_days)
+        return folder
+
+    def use(self, folder: Path, env: dict | None = None) -> str:
+        said = io.StringIO()
+        with mock.patch.dict(os.environ, env or {}), contextlib.redirect_stderr(said):
+            if not env:
+                os.environ.pop("FAST_UI_BUILD_KEEP_DAYS", None)
+            fast_ui.note_build_folder(folder)
+        return said.getvalue()
+
+    def test_a_build_folder_unused_for_14_days_goes_when_another_one_is_used(self) -> None:
+        old = self.built("old-worktree", 20)
+        recent = self.built("other-project", 5)
+        said = self.use(self.root / "current/build/fast-ui-dd")
+        self.assertFalse(old.exists())
+        self.assertEqual([], list(old.parent.iterdir()), "nothing half-deleted is left beside it")
+        self.assertTrue((recent / "Build/Products/Debug-iphonesimulator/App.app").exists())
+        self.assertIn(str(old), said, "the next full build of that project is explained")
+        self.assertNotIn(str(recent), said)
+
+    def test_the_folder_being_used_stays_however_old_and_counts_as_used(self) -> None:
+        old = self.built("project", 20)
+        self.use(old)
+        self.use(self.root / "current/build/fast-ui-dd")
+        self.assertTrue(old.exists())
+
+    def test_reusing_the_built_app_counts_as_use(self) -> None:
+        old = self.built("project", 20)
+        app = {"bundle_id": "com.example.app", "derived_data": str(old),
+               "app_path": str(old / "Build/Products/Debug-iphonesimulator/App.app")}
+        with mock.patch.object(fast_ui, "ensure_booted"), mock.patch.object(fast_ui, "verify_app"):
+            fast_ui.prepare_app(app, self.root, "SIM-A", reuse_app=True)
+        self.use(self.root / "current/build/fast-ui-dd")
+        self.assertTrue(old.exists())
+
+    def test_an_iphone_build_counts_as_use(self) -> None:
+        import fast_device
+        old = self.built("project", 20)
+        done = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+        with mock.patch.object(fast_device, "run", return_value=done), \
+                mock.patch.object(fast_device, "iphone_app", return_value=old / "App.app"), \
+                mock.patch.object(fast_ui, "lint_report", return_value=("none", [])):
+            fast_device.build_for_iphone(self.root / "project/App.xcodeproj", "App", old, None, None, 60)
+        self.use(self.root / "current/build/fast-ui-dd")
+        self.assertTrue(old.exists())
+
+    def test_a_folder_a_build_is_running_in_stays(self) -> None:
+        old = self.built("project", 20)
+        with fast_ui.build_lock(old):
+            self.age(old, 20)
+            self.use(self.root / "current/build/fast-ui-dd")
+        self.assertTrue((old / "info.plist").exists())
+
+    def test_keep_days_0_keeps_every_build_folder(self) -> None:
+        old = self.built("project", 200)
+        self.use(self.root / "current/build/fast-ui-dd", env={"FAST_UI_BUILD_KEEP_DAYS": "0"})
+        self.assertTrue(old.exists())
+
+    def test_a_folder_this_tool_never_built_in_stays(self) -> None:
+        # `--reuse-app` on a folder something else built: noted as used, but not ours to delete.
+        old = self.built("project", 20, locked=False)
+        self.use(self.root / "current/build/fast-ui-dd")
+        self.assertTrue(old.exists())
+
+    def test_a_folder_holding_more_than_a_build_stays(self) -> None:
+        # `derived_data` pointed at the project's whole `build` folder, or at the project itself.
+        old = self.built("project", 20)
+        (old / "estimate").mkdir()
+        (old / "estimate/notes.md").write_text("mine")
+        self.age(old, 20)
+        said = self.use(self.root / "current/build/fast-ui-dd")
+        self.assertEqual("mine", (old / "estimate/notes.md").read_text())
+        self.assertTrue((old / "info.plist").exists())
+        self.assertIn("estimate", said, "it says why the folder is kept")
+
+    def test_a_delete_that_was_cut_short_is_finished_by_the_next_use(self) -> None:
+        old = self.built("project", 20)
+        with mock.patch.object(fast_ui.shutil, "rmtree", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.use(self.root / "current/build/fast-ui-dd")
+        self.use(self.root / "current/build/fast-ui-dd")
+        self.assertEqual([], list(old.parent.iterdir()))
+
+    def test_a_folder_deleted_by_hand_is_forgotten(self) -> None:
+        old = self.built("project", 20)
+        shutil.rmtree(old)
+        self.use(self.root / "current/build/fast-ui-dd")
+        listed = json.loads(fast_ui.BUILD_FOLDERS.read_text())
+        self.assertEqual([str(self.root / "current/build/fast-ui-dd")], listed)
 
 
 class SigningGuardTests(unittest.TestCase):

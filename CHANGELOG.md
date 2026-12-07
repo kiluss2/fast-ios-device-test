@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.22.0 — 2026-12-07
+
+- A project's build folder (`derived_data`, e.g. `build/fast-ui-dd`) is deleted once no flow has
+  used it for 14 days (`FAST_UI_BUILD_KEEP_DAYS`, `0` keeps them all). Every flow and every
+  `fastDeviceTest build` notes the folder it uses, `--reuse-app` included, and tidies the other
+  noted ones; a line on stderr names each folder deleted. A worktree that was done kept its
+  11 GB build until someone removed it by hand. Only a folder a flow built in is deleted, never
+  one a build is running in, and never one holding anything but a build (`derived_data` pointed
+  at the whole `build` folder): that one is named on stderr and left alone.
+
 ## 1.21.4 — 2026-12-02
 
 - An evidence sheet's title wraps to the sheet's width; on a sheet of one or two cells a long
