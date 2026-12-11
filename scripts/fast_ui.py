@@ -1256,9 +1256,74 @@ def verify_app(path: Path, bundle_id: str) -> None:
         raise FastUIError(f"bundle mismatch: expected {bundle_id}, found {actual}")
 
 
+# Xcode boots a simulator some 25 s before its test host shows up on it (measured on Xcode 27.2).
+JUST_BOOTED = 40.0
+
+
+def elapsed_seconds(etime: str) -> int:
+    """`ps` etime, `[[days-]hours:]minutes:seconds`."""
+    days, _, clock = etime.rpartition("-")
+    total = 0
+    for part in clock.split(":"):
+        total = total * 60 + int(part)
+    return int(days or 0) * 86400 + total
+
+
+def simulator_in_use(udid: str) -> bool:
+    """Someone has an app open or tests running on this booted simulator, or only just booted it."""
+    rows = [line.split(None, 3) for line in command(["ps", "-axwwo", "pid=,ppid=,etime=,command="]).stdout.splitlines()]
+    rows = [row for row in rows if len(row) == 4]
+    root = next((row for row in rows if row[3].startswith("launchd_sim ") and f"/{udid}/" in row[3]), None)
+    if root is None or elapsed_seconds(root[2]) < JUST_BOOTED:
+        return True
+    for _, parent, _, line in rows:
+        if "xcodebuild" in line and udid in line:
+            return True
+        # An app left in the background counts; its widgets do not (they run long after it was closed).
+        if parent == root[0] and (
+            ("/Containers/Bundle/Application/" in line and ".appex/" not in line)
+            or re.search(r"/(xctest|XCTRunner)( |$)", line)
+        ):
+            return True
+    return False
+
+
+def shut_down_idle_others(udid: str) -> None:
+    """`FAST_UI_ONE_SIMULATOR=1`: before `udid` boots, shut down the iPhone and iPad simulators
+    nobody uses, such as the one Xcode booted for unit tests and left running."""
+    if os.environ.get("FAST_UI_ONE_SIMULATOR") != "1":
+        return
+    try:
+        listed = json.loads(command(["xcrun", "simctl", "list", "--json"], timeout=60).stdout)
+        booted = {device["udid"]: (runtime, device) for runtime, devices in listed.get("devices", {}).items()
+                  for device in devices if device.get("state") == "Booted"}
+        if udid in booted:
+            return
+        with_watch = {pair["phone"]["udid"] for pair in listed.get("pairs", {}).values()
+                      if pair["watch"]["udid"] in booted}
+        LOCK_DIR.mkdir(parents=True, exist_ok=True)
+        for other, (runtime, device) in booted.items():
+            if ".iOS-" not in runtime or other in with_watch:
+                continue
+            with (LOCK_DIR / f"{other}.lock").open("a+", encoding="utf-8") as handle:
+                try:
+                    # Held until the shutdown is done, so no flow starts on it meanwhile.
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                if simulator_in_use(other):
+                    continue
+                stop_stale_recorder(other)
+                command(["xcrun", "simctl", "shutdown", other], timeout=60)
+            print(f"SHUTDOWN idle simulator={device.get('name')} ({other})", file=sys.stderr)
+    except (FastUIError, OSError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
+        print(f"WARN idle simulators left on: {error}", file=sys.stderr)
+
+
 def ensure_booted(udid: str) -> None:
     # Installing into a shut-down simulator fails only after the build has
     # already spent a minute, so boot (or confirm boot) up front.
+    shut_down_idle_others(udid)
     command(["xcrun", "simctl", "bootstatus", udid, "-b"], timeout=120)
     ensure_device_hub(udid)
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.23.0 — 2026-12-11
+
+- `FAST_UI_ONE_SIMULATOR=1` (off by default): before a simulator boots, the idle ones are shut
+  down, so a Mac short on memory runs one at a time. Xcode boots its own simulator for unit tests
+  and leaves it on; a flow on another simulator then kept both running. A simulator with an app
+  open, tests running, a flow's lock, a watch simulator that is on, or a boot under 40 s ago is
+  left alone, and a failure here never fails the flow.
+
 ## 1.22.1 — 2026-12-07
 
 - A result line stays one line when a label on screen holds a line break: the break is printed

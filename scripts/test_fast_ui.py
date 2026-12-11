@@ -1357,6 +1357,102 @@ class ShutdownTests(unittest.TestCase):
         self.assertIn("SHUTDOWN none booted", none)
 
 
+class OneSimulatorTests(unittest.TestCase):
+    """`FAST_UI_ONE_SIMULATOR=1`: booting one simulator shuts the idle ones down first."""
+
+    APP = "/Devices/OLD/data/Containers/Bundle/Application/X/App.app"
+
+    def boot(self, *, target: str = "Shutdown", processes: tuple[str, ...] = (), etime: str = "05:00",
+             watch: str = "Shutdown", env: str | None = "1", fail: str = "", lock: str = "") -> tuple[list[str], str]:
+        listed = {
+            "devices": {
+                "com.apple.CoreSimulator.SimRuntime.iOS-26-5": [{"udid": "OLD", "name": "iPhone 17", "state": "Booted"}],
+                "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [{"udid": "NEW", "name": "iPhone 17e", "state": target}],
+                "com.apple.CoreSimulator.SimRuntime.watchOS-27-2": [{"udid": "WATCH", "name": "Watch", "state": watch}],
+            },
+            "pairs": {"P": {"watch": {"udid": "WATCH", "state": watch}, "phone": {"udid": "OLD", "state": "Booted"}}},
+        }
+        rows = [f"  500     1 {etime} launchd_sim /Users/me/Devices/OLD/data/var/run/launchd_bootstrap.plist",
+                "  501   500 05:00 /Runtime/usr/libexec/backboardd", *processes]
+        calls: list[str] = []
+
+        def fake(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            verb = args[2] if args[0] == "xcrun" else args[0]
+            if verb == fail:
+                raise fast_ui.FastUIError(f"{verb} failed")
+            if verb not in ("list", "ps"):
+                calls.append(f"{verb} {args[3]}")
+            return subprocess.CompletedProcess(args, 0, {"list": json.dumps(listed), "ps": "\n".join(rows)}.get(verb, ""), "")
+
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as locks, mock.patch.object(fast_ui, "LOCK_DIR", Path(locks)), \
+                mock.patch.object(fast_ui, "command", side_effect=fake), mock.patch.object(fast_ui, "ensure_device_hub"), \
+                mock.patch.object(fast_ui, "stop_stale_recorder"), contextlib.redirect_stderr(err), \
+                mock.patch.dict(os.environ, {"FAST_UI_ONE_SIMULATOR": env or ""}):
+            lease = fast_ui.SimulatorLease(lock, Path("other.json")) if lock else None
+            if lease:
+                lease.acquire(0)
+            try:
+                fast_ui.ensure_booted("NEW")
+            finally:
+                if lease:
+                    lease.release(clean=True)
+        return calls, err.getvalue()
+
+    def assert_spared(self, **state: object) -> None:
+        calls, err = self.boot(**state)
+        self.assertEqual((calls, err), (["bootstatus NEW"], ""))
+
+    def test_an_idle_simulator_is_shut_down_before_the_next_boots(self) -> None:
+        calls, err = self.boot()
+        self.assertEqual(calls, ["shutdown OLD", "bootstatus NEW"])
+        self.assertIn("SHUTDOWN idle simulator=iPhone 17 (OLD)", err)
+
+    def test_off_unless_asked_for(self) -> None:
+        self.assert_spared(env=None)
+
+    def test_nothing_is_shut_down_when_the_target_already_runs(self) -> None:
+        self.assert_spared(target="Booted")
+
+    def test_a_simulator_with_an_app_open_is_spared(self) -> None:
+        self.assert_spared(processes=(f"  502   500 01:00 {self.APP}/App -flag",))
+
+    def test_an_app_name_with_spaces_still_counts(self) -> None:
+        self.assert_spared(processes=(f"  502   500 01:00 {self.APP.replace('App.app', 'My Demo App.app')}/My Demo App",))
+
+    def test_a_widget_process_alone_does_not_keep_it(self) -> None:
+        calls, _ = self.boot(processes=(f"  502   500 01:00 {self.APP}/PlugIns/W.appex/W",))
+        self.assertIn("shutdown OLD", calls)
+
+    def test_a_simulator_running_tests_is_spared(self) -> None:
+        self.assert_spared(processes=("  502   500 00:05 /Xcode/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/xctest -XCTest",))
+        self.assert_spared(processes=("  700     1 00:05 /Xcode/usr/bin/xcodebuild test -destination id=OLD",))
+
+    def test_another_simulators_app_does_not_keep_it(self) -> None:
+        calls, _ = self.boot(processes=("  900     1 05:00 launchd_sim /Devices/X/data/var/run/launchd_bootstrap.plist",
+                                        "  902   900 01:00 /Devices/X/data/Containers/Bundle/Application/Y/B.app/B"))
+        self.assertIn("shutdown OLD", calls)
+
+    def test_a_simulator_a_flow_holds_is_spared(self) -> None:
+        self.assert_spared(lock="OLD")
+
+    def test_a_simulator_that_just_booted_is_spared(self) -> None:
+        # Xcode boots it some 25 s before its test host shows up.
+        self.assert_spared(etime="00:20")
+        calls, _ = self.boot(etime="01-02:03:04")
+        self.assertIn("shutdown OLD", calls)
+
+    def test_a_phone_whose_watch_is_on_is_spared_and_so_is_the_watch(self) -> None:
+        self.assert_spared(watch="Booted")
+
+    def test_a_failure_never_stops_the_boot(self) -> None:
+        for verb in ("list", "ps", "shutdown"):
+            with self.subTest(verb):
+                calls, err = self.boot(fail=verb)
+                self.assertEqual(calls, ["bootstatus NEW"])
+                self.assertIn("WARN", err)
+
+
 def pbxproj_with(script: str, name: str = "SwiftLint") -> str:
     escaped = script.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
     return (

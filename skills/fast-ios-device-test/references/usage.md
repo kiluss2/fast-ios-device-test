@@ -763,6 +763,10 @@ fastUIMap clear com.apple.Preferences        # or: fastUIMap clear --all
   (`~/Library/Caches/fast-ui-map`).
 - `FAST_UI_LOCK_WAIT`: seconds a flow waits for a busy simulator (0: fail at once with `BUSY`);
   `FAST_UI_LOCK_DIR`: lock and journal folder (`~/Library/Caches/fast-ui/locks`).
+- `FAST_UI_ONE_SIMULATOR=1`: before booting a simulator, shut down the other iPhone and iPad
+  simulators nobody uses (a line on stderr names each). Spared: one with an app open or tests
+  running, held by a flow, booted under 40 s ago, or paired with a watch simulator that is on.
+  An open system app (Settings, Safari) does not count as use.
 - `FAST_UI_SKIP_LINT=0`: lint in test builds (default: SwiftLint skipped).
 
 ## Cache model
