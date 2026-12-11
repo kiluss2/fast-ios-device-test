@@ -3319,28 +3319,28 @@ class SigningGuardTests(unittest.TestCase):
 
     def test_a_real_app_blocks_the_automatic_pick_and_names_itself(self) -> None:
         import fast_device
-        profiles = {"dvsa": self.profile("DVSA", "com.example.dvsa")}
+        profiles = {"demo": self.profile("Demo", "com.example.demo")}
         with self.assertRaises(fast_device.FastDeviceError) as raised:
-            self.pick(profiles, {"com.example.dvsa": "Driving Test DEV"})
-        self.assertIn("Driving Test DEV (com.example.dvsa)", str(raised.exception))
+            self.pick(profiles, {"com.example.demo": "Demo App"})
+        self.assertIn("Demo App (com.example.demo)", str(raised.exception))
         self.assertIn("FAST_DEVICE_PROFILE", str(raised.exception))
 
     def test_a_forced_profile_replaces_the_app_with_a_warning(self) -> None:
-        profiles = {"dvsa": self.profile("DVSA", "com.example.dvsa")}
+        profiles = {"demo": self.profile("Demo", "com.example.demo")}
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
-            signing = self.pick(profiles, {"com.example.dvsa": "Driving Test DEV"}, override="dvsa")
-        self.assertEqual(signing["bundle_id"], "com.example.dvsa")
-        self.assertIn("replaces Driving Test DEV (com.example.dvsa)", stderr.getvalue())
+            signing = self.pick(profiles, {"com.example.demo": "Demo App"}, override="demo")
+        self.assertEqual(signing["bundle_id"], "com.example.demo")
+        self.assertIn("replaces Demo App (com.example.demo)", stderr.getvalue())
 
     def test_a_runner_left_by_an_earlier_run_may_be_replaced(self) -> None:
-        profiles = {"dvsa": self.profile("DVSA", "com.example.dvsa")}
+        profiles = {"demo": self.profile("Demo", "com.example.demo")}
         signing = self.pick(profiles, {})
-        self.assertEqual(signing["bundle_id"], "com.example.dvsa")
+        self.assertEqual(signing["bundle_id"], "com.example.demo")
 
     def test_a_free_profile_is_picked_over_the_blocked_one(self) -> None:
-        profiles = {"dvsa": self.profile("DVSA", "com.example.dvsa"), "other": self.profile("Other", "com.example.other")}
-        signing = self.pick(profiles, {"com.example.dvsa": "Driving Test DEV"})
+        profiles = {"demo": self.profile("Demo", "com.example.demo"), "other": self.profile("Other", "com.example.other")}
+        signing = self.pick(profiles, {"com.example.demo": "Demo App"})
         self.assertEqual(signing["name"], "Other")
 
     def test_an_unreadable_app_list_stops_signing(self) -> None:
@@ -3356,7 +3356,7 @@ class SigningGuardTests(unittest.TestCase):
         def fake_run(command, check=False):
             output = Path(command[command.index("--json-output") + 1])
             output.write_text(json.dumps({"result": {"apps": [
-                {"bundleIdentifier": "com.example.dvsa", "name": "FastDeviceUITests-Runner"},
+                {"bundleIdentifier": "com.example.demo", "name": "FastDeviceUITests-Runner"},
                 {"bundleIdentifier": "com.example.app", "name": "Real App"},
             ]}}))
             return subprocess.CompletedProcess(command, 0, "", "")

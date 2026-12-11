@@ -286,7 +286,7 @@ checked on an iPhone 17 simulator (iOS 27, Xcode 27.0).
 - New Simulator step `{"type": "capture", "name": "<name>"}` writes `<name>.png` and
   `<name>-ui.json`, the screenshot taken while the tree is read. A `dump` then a `screenshot` are
   0.5–1.5 s apart, enough for a 2 s toast to be in the picture and gone from the tree (checked:
-  CarWidgets "Trip saved!" toast, iPhone 17 simulator, iOS 27).
+  a "Trip saved!" toast, iPhone 17 simulator, iOS 27).
 
 ## 1.10.1 — 2026-11-02
 
@@ -294,7 +294,7 @@ checked on an iPhone 17 simulator (iOS 27, Xcode 27.0).
 
 - A tap is now a short hold (`axe touch`, 0.08 s) instead of `axe tap`. On iOS 26+ the tab bar and
   glass buttons ignored the instant press: AXe reported success and the screen did not change
-  (checked: iPhone 17 simulator, iOS 27, the Convoy tab and Start Drive of CarWidgets; a 0.1 s hold
+  (checked: iPhone 17 simulator, iOS 27, a tab and a glass button of an app; a 0.1 s hold
   switched the tab every time). The Device Hub settle delay still follows the tap.
 
 ## 1.10.0 — 2026-10-31
